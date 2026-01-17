@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QMessageBox,
     QAbstractItemView,
+    QProgressBar,
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QThread
 from PyQt6.QtGui import QFileSystemModel, QStandardItemModel, QStandardItem
@@ -81,6 +82,9 @@ class FileExplorer(QWidget):
         self.setMinimumWidth(250)
         self.setMaximumWidth(400)
 
+        # Load last import path on startup
+        self.load_last_import_path()
+
     def setup_ui(self):
         """Set up UI components."""
         layout = QVBoxLayout(self)
@@ -115,6 +119,13 @@ class FileExplorer(QWidget):
         self.status_label = QLabel("No books imported")
         layout.addWidget(self.status_label)
 
+        # Progress bar (hidden by default)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setVisible(False)
+        self.progress_bar.setTextVisible(True)
+        self.progress_bar.setFormat("%p% - %v files")
+        layout.addWidget(self.progress_bar)
+
     def import_folder(self):
         """Open folder dialog and import."""
         folder_path = QFileDialog.getExistingDirectory(
@@ -133,14 +144,39 @@ class FileExplorer(QWidget):
         """
         self.import_btn.setEnabled(False)
         self.status_label.setText(f"Scanning {path.name}...")
+        self.progress_bar.setVisible(True)
+        self.progress_bar.setValue(0)
+
+        # Save this path for next time
+        self.database.save_setting("last_import_path", str(path))
 
         # Create worker thread and keep reference
         self.scan_worker = FileScannerWorker(self.file_manager, path)
         self.scan_worker.finished.connect(self.on_scan_complete)
         self.scan_worker.error.connect(self.on_scan_error)
+        self.scan_worker.progress.connect(self.on_scan_progress)
         self.scan_worker.finished.connect(self._cleanup_worker)
         self.scan_worker.error.connect(self._cleanup_worker)
         self.scan_worker.start()
+
+    def on_scan_progress(self, message: str):
+        """Handle scan progress updates.
+
+        Args:
+            message: Progress message
+        """
+        self.status_label.setText(message)
+
+    def load_last_import_path(self):
+        """Load and automatically import the last used path."""
+        last_path = self.database.get_setting("last_import_path")
+        if last_path:
+            path = Path(last_path)
+            if path.exists():
+                logger.info(f"Auto-loading last import path: {path}")
+                self.scan_directory(path)
+            else:
+                logger.warning(f"Last import path no longer exists: {path}")
 
     def _cleanup_worker(self):
         """Clean up worker thread after completion."""
@@ -161,6 +197,7 @@ class FileExplorer(QWidget):
         # Update UI
         self.populate_tree(folder)
         self.status_label.setText(f"{len(self.all_books)} books")
+        self.progress_bar.setVisible(False)
         self.import_btn.setEnabled(True)
 
         logger.info(f"Scan complete: {len(self.all_books)} books")
@@ -173,6 +210,7 @@ class FileExplorer(QWidget):
         """
         QMessageBox.critical(self, "Import Error", f"Failed to import folder:\n{error_msg}")
         self.status_label.setText("Import failed")
+        self.progress_bar.setVisible(False)
         self.import_btn.setEnabled(True)
 
     def populate_tree(self, folder: BookFolder, parent_item=None):

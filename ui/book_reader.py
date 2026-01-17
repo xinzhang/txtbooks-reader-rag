@@ -41,7 +41,7 @@ class BookReader(QWidget):
         self.is_dark_mode = False
         self.font_size = 16
         self.font_family = "PingFang SC"
-        self.line_spacing = 1.8
+        self.line_spacing = 3
 
         self.setup_ui()
 
@@ -250,17 +250,17 @@ class BookReader(QWidget):
 
     def increase_line_spacing(self):
         """Increase line spacing."""
-        if self.line_spacing < 3.0:
-            self.line_spacing += 0.1
+        if self.line_spacing < 10:
+            self.line_spacing += 1
             self.update_text_display_style()
-            self.status_bar.showMessage(f"Line spacing: {self.line_spacing:.1f}", 2000)
+            self.status_bar.showMessage(f"Line spacing: {self.line_spacing}", 2000)
 
     def decrease_line_spacing(self):
         """Decrease line spacing."""
-        if self.line_spacing > 1.0:
-            self.line_spacing -= 0.1
+        if self.line_spacing > 1:
+            self.line_spacing -= 1
             self.update_text_display_style()
-            self.status_bar.showMessage(f"Line spacing: {self.line_spacing:.1f}", 2000)
+            self.status_bar.showMessage(f"Line spacing: {self.line_spacing}", 2000)
 
     def update_text_display_style(self):
         """Update text display style based on current settings."""
@@ -273,17 +273,25 @@ class BookReader(QWidget):
             text_color = "#333333"
             border_color = "#E0E0E0"
 
+        # Set line height using blocks (line-height CSS doesn't work well in QTextEdit)
         self.text_display.setStyleSheet(
             f"""
             QTextEdit {{
                 padding: 20px;
-                line-height: {self.line_spacing};
                 background-color: {bg_color};
                 color: {text_color};
                 border: 1px solid {border_color};
             }}
         """
         )
+        # Use QTextBlockFormat for line spacing
+        cursor = self.text_display.textCursor()
+        format = cursor.blockFormat()
+        format.setLineHeight(self.line_spacing * 10, 1)  # Proportional spacing
+        cursor.select(QTextCursor.SelectionType.Document)
+        cursor.mergeBlockFormat(format)
+        cursor.clearSelection()
+        self.text_display.setTextCursor(cursor)
 
     def toggle_theme(self):
         """Toggle between dark and light mode."""

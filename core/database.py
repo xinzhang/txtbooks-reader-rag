@@ -1,6 +1,7 @@
 """SQLite database for tracking user behavior and reading progress."""
 
 import sqlite3
+import json
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
@@ -79,6 +80,17 @@ class Database:
                 name TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (book_id) REFERENCES books (id)
+            )
+        """
+        )
+
+        # Settings table
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """
         )
@@ -252,6 +264,51 @@ class Database:
         except sqlite3.Error as e:
             logger.error(f"Failed to get recent books: {e}")
             return []
+
+    def save_setting(self, key: str, value: str) -> bool:
+        """Save a setting value.
+
+        Args:
+            key: Setting key
+            value: Setting value (will be stored as string)
+
+        Returns:
+            True if successful
+        """
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute(
+                """
+                INSERT OR REPLACE INTO settings (key, value, updated_at)
+                VALUES (?, ?, CURRENT_TIMESTAMP)
+                """,
+                (key, str(value)),
+            )
+            self.conn.commit()
+            logger.debug(f"Saved setting: {key} = {value}")
+            return True
+        except sqlite3.Error as e:
+            logger.error(f"Failed to save setting: {e}")
+            return False
+
+    def get_setting(self, key: str, default: Optional[str] = None) -> Optional[str]:
+        """Get a setting value.
+
+        Args:
+            key: Setting key
+            default: Default value if key doesn't exist
+
+        Returns:
+            Setting value or default
+        """
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute("SELECT value FROM settings WHERE key = ?", (key,))
+            row = cursor.fetchone()
+            return row["value"] if row else default
+        except sqlite3.Error as e:
+            logger.error(f"Failed to get setting: {e}")
+            return default
 
     def close(self):
         """Close database connection."""
