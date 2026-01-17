@@ -100,8 +100,31 @@ class FileExplorer(QWidget):
         # Toolbar with import button
         toolbar = QHBoxLayout()
         self.import_btn = QPushButton("📁 Import")
-        self.import_btn.clicked.connect(self.import_folder)
+        self.import_btn.clicked.connect(self.import_folder_or_cancel)
         toolbar.addWidget(self.import_btn)
+
+        # Cancel button (hidden by default)
+        self.cancel_btn = QPushButton("⏹")
+        self.cancel_btn.setToolTip("Cancel Scan")
+        self.cancel_btn.setFixedSize(36, 24)
+        self.cancel_btn.setStyleSheet("""
+            QPushButton {
+                font-size: 12px;
+                padding: 0px;
+                border: 1px solid #555;
+                border-radius: 3px;
+                background-color: #3c3c3c;
+                color: #ffffff;
+            }
+            QPushButton:hover {
+                background-color: #4a4a4a;
+                border-color: #666;
+            }
+        """)
+        self.cancel_btn.clicked.connect(self.cancel_scan)
+        self.cancel_btn.setVisible(False)
+        toolbar.addWidget(self.cancel_btn)
+
         toolbar.addStretch()
         layout.addLayout(toolbar)
 
@@ -233,6 +256,29 @@ class FileExplorer(QWidget):
 
             self.scan_directory(path)
 
+    def import_folder_or_cancel(self):
+        """Import folder or cancel current scan if scanning."""
+        if self.scan_worker and self.scan_worker.isRunning():
+            # Currently scanning - cancel it
+            self.cancel_scan()
+        else:
+            # Not scanning - open import dialog
+            self.import_folder()
+
+    def cancel_scan(self):
+        """Cancel the current scan operation."""
+        if self.scan_worker and self.scan_worker.isRunning():
+            self.scan_worker.terminate()
+            self.scan_worker.wait(1000)  # Wait up to 1 second for termination
+            logger.info("Scan cancelled by user")
+
+            # Reset UI
+            self.import_btn.setEnabled(True)
+            self.import_btn.setText("📁 Import")
+            self.cancel_btn.setVisible(False)
+            self.status_label.setText("Scan cancelled")
+            self.progress_bar.setVisible(False)
+
     def scan_directory(self, path: Path):
         """Scan directory in background.
 
@@ -240,6 +286,8 @@ class FileExplorer(QWidget):
             path: Directory path to scan
         """
         self.import_btn.setEnabled(False)
+        self.import_btn.setText("📁 Importing...")
+        self.cancel_btn.setVisible(True)  # Show cancel button
         self.status_label.setText(f"Scanning {path.name}...")
         self.progress_bar.setVisible(True)
         self.progress_bar.setValue(0)
@@ -350,6 +398,11 @@ class FileExplorer(QWidget):
         Args:
             folder: Scanned folder structure
         """
+        # Hide cancel button and reset import button
+        self.cancel_btn.setVisible(False)
+        self.import_btn.setEnabled(True)
+        self.import_btn.setText("📁 Import")
+
         self.current_folder = folder
         self.all_books = self.file_manager.get_all_books(folder)
         self.search_engine.index_books(self.all_books)
