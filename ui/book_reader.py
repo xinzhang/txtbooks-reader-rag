@@ -135,6 +135,23 @@ class BookReader(QWidget):
             self.load_worker.terminate()
             self.load_worker.wait()
 
+        # Check if this book has saved preferences
+        prefs = self.database.get_book_preferences(book.id)
+        if prefs:
+            # Restore saved preferences
+            self.font_size = prefs.get("font_size", 16)
+            self.line_spacing = prefs.get("line_spacing", 12)
+            start_position = prefs.get("last_position", 0)
+            logger.info(f"Restored preferences for {book.title}: font={self.font_size}, spacing={self.line_spacing}, pos={start_position}")
+        else:
+            # Reset to defaults for new book or no saved prefs
+            self.font_size = 16
+            self.line_spacing = 12
+            logger.info(f"Using defaults for {book.title}: font=16, spacing=12")
+
+        # Update UI with current settings
+        self.update_font()
+
         # Load in background thread
         self.load_worker = self.book_loader.load_book(book, start_position)
         self.load_worker.finished.connect(self.on_book_loaded)
@@ -202,7 +219,7 @@ class BookReader(QWidget):
         Args:
             position: New scroll position
         """
-        # Save reading progress
+        # Save reading progress with preferences
         if self.current_book and self.current_content:
             # Calculate approximate character position from scroll position
             scrollbar = self.text_display.verticalScrollBar()
@@ -210,9 +227,13 @@ class BookReader(QWidget):
             percentage = position / total if total > 0 else 0
             char_position = int(len(self.current_content) * percentage)
 
-            # Save to database
-            self.database.save_reading_progress(
-                self.current_book.id, char_position, len(self.current_content)
+            # Save with preferences (font size, line spacing)
+            self.database.save_book_preferences(
+                self.current_book.id,
+                self.font_size,
+                self.line_spacing,
+                char_position,
+                len(self.current_content)
             )
 
     def scroll_to_position(self, position: int):

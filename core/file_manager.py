@@ -70,8 +70,8 @@ class FileManager:
                     # Skip hidden directories
                     if not item.name.startswith("."):
                         subfolder = self._scan_folder(item, recursive)
-                        if subfolder.book_count > 0:
-                            folder.subfolders.append(subfolder)
+                        # Always add subfolder (even if empty), so users can see structure
+                        folder.subfolders.append(subfolder)
 
         except PermissionError as e:
             logger.warning(f"Permission denied: {folder_path}")

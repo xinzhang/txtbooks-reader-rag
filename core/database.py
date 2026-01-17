@@ -65,6 +65,8 @@ class Database:
                 last_read_time TIMESTAMP,
                 total_characters INTEGER DEFAULT 0,
                 percentage_complete REAL DEFAULT 0.0,
+                font_size INTEGER DEFAULT 16,
+                line_spacing INTEGER DEFAULT 12,
                 FOREIGN KEY (book_id) REFERENCES books (id)
             )
         """
@@ -309,6 +311,80 @@ class Database:
         except sqlite3.Error as e:
             logger.error(f"Failed to get setting: {e}")
             return default
+
+    def clear_library_data(self):
+        """Clear all books and reading progress when importing a new library.
+
+        This is called when the user imports a different folder.
+        """
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute("DELETE FROM reading_progress")
+            cursor.execute("DELETE FROM bookmarks")
+            cursor.execute("DELETE FROM books")
+            self.conn.commit()
+            logger.info("Cleared all library data")
+            return True
+        except sqlite3.Error as e:
+            logger.error(f"Failed to clear library data: {e}")
+            return False
+
+    def save_book_preferences(self, book_id: str, font_size: int, line_spacing: int, position: int, total_characters: int) -> bool:
+        """Save book reading preferences including font size, line spacing, and position.
+
+        Args:
+            book_id: Book ID
+            font_size: Font size for this book
+            line_spacing: Line spacing for this book
+            position: Current reading position
+            total_characters: Total characters in book
+
+        Returns:
+            True if successful
+        """
+        try:
+            percentage = (position / total_characters * 100) if total_characters > 0 else 0
+            cursor = self.conn.cursor()
+            cursor.execute(
+                """
+                INSERT OR REPLACE INTO reading_progress
+                (book_id, last_position, last_read_time, total_characters, percentage_complete, font_size, line_spacing)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+                (book_id, position, datetime.now(), total_characters, percentage, font_size, line_spacing),
+            )
+            self.conn.commit()
+            return True
+        except sqlite3.Error as e:
+            logger.error(f"Failed to save book preferences: {e}")
+            return False
+
+    def get_book_preferences(self, book_id: str) -> Optional[dict]:
+        """Get book reading preferences.
+
+        Args:
+            book_id: Book ID
+
+        Returns:
+            Dictionary with font_size, line_spacing, last_position or None
+        """
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute(
+                "SELECT font_size, line_spacing, last_position FROM reading_progress WHERE book_id = ?",
+                (book_id,),
+            )
+            row = cursor.fetchone()
+            if row:
+                return {
+                    "font_size": row["font_size"],
+                    "line_spacing": row["line_spacing"],
+                    "last_position": row["last_position"],
+                }
+            return None
+        except sqlite3.Error as e:
+            logger.error(f"Failed to get book preferences: {e}")
+            return None
 
     def close(self):
         """Close database connection."""

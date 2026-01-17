@@ -15,6 +15,8 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QAbstractItemView,
     QProgressBar,
+    QRadioButton,
+    QButtonGroup,
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QThread
 from PyQt6.QtGui import QFileSystemModel, QStandardItemModel, QStandardItem
@@ -77,6 +79,8 @@ class FileExplorer(QWidget):
         self.current_folder: Optional[BookFolder] = None
         self.all_books: list[Book] = []
         self.scan_worker: Optional[FileScannerWorker] = None
+        self.current_library_path: Optional[Path] = None
+        self.view_mode = "tree"  # "tree" or "flat"
 
         self.setup_ui()
         self.setMinimumWidth(250)
@@ -98,6 +102,18 @@ class FileExplorer(QWidget):
         toolbar.addWidget(self.import_btn)
         toolbar.addStretch()
         layout.addLayout(toolbar)
+
+        # View mode switcher
+        view_switcher = QHBoxLayout()
+        self.tree_view_btn = QRadioButton("Tree View")
+        self.flat_view_btn = QRadioButton("Flat View")
+        self.tree_view_btn.setChecked(True)
+        self.tree_view_btn.toggled.connect(self.on_view_mode_changed)
+        self.flat_view_btn.toggled.connect(self.on_view_mode_changed)
+        view_switcher.addWidget(self.tree_view_btn)
+        view_switcher.addWidget(self.flat_view_btn)
+        view_switcher.addStretch()
+        layout.addLayout(view_switcher)
 
         # Search bar
         self.search_bar = QLineEdit()
@@ -134,6 +150,20 @@ class FileExplorer(QWidget):
 
         if folder_path:
             path = Path(folder_path)
+            # Check if this is a different folder
+            if self.current_library_path and path != self.current_library_path:
+                reply = QMessageBox.question(
+                    self,
+                    "Clear Library?",
+                    f"Import a different folder?\n\nThis will clear all current reading progress and settings.\n\nCurrent: {self.current_library_path.name}\nNew: {path.name}",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                )
+                if reply == QMessageBox.StandardButton.Yes:
+                    # Clear database for new library
+                    self.database.clear_library_data()
+                else:
+                    return
+
             self.scan_directory(path)
 
     def scan_directory(self, path: Path):
@@ -147,7 +177,8 @@ class FileExplorer(QWidget):
         self.progress_bar.setVisible(True)
         self.progress_bar.setValue(0)
 
-        # Save this path for next time
+        # Save this as current library
+        self.current_library_path = path
         self.database.save_setting("last_import_path", str(path))
 
         # Create worker thread and keep reference
@@ -158,6 +189,20 @@ class FileExplorer(QWidget):
         self.scan_worker.finished.connect(self._cleanup_worker)
         self.scan_worker.error.connect(self._cleanup_worker)
         self.scan_worker.start()
+
+    def on_view_mode_changed(self):
+        """Handle view mode toggle."""
+        if self.tree_view_btn.isChecked():
+            self.view_mode = "tree"
+        else:
+            self.view_mode = "flat"
+
+        # Refresh display
+        if self.current_folder:
+            if self.view_mode == "tree":
+                self.populate_tree(self.current_folder)
+            else:
+                self.show_flat_view(self.all_books)
 
     def on_scan_progress(self, message: str):
         """Handle scan progress updates.
@@ -194,8 +239,12 @@ class FileExplorer(QWidget):
         self.all_books = self.file_manager.get_all_books(folder)
         self.search_engine.index_books(self.all_books)
 
-        # Update UI
-        self.populate_tree(folder)
+        # Update UI based on view mode
+        if self.view_mode == "tree":
+            self.populate_tree(folder)
+        else:
+            self.show_flat_view(self.all_books)
+
         self.status_label.setText(f"{len(self.all_books)} books")
         self.progress_bar.setVisible(False)
         self.import_btn.setEnabled(True)
@@ -226,21 +275,37 @@ class FileExplorer(QWidget):
             model.clear()
             parent_item = model.invisibleRootItem()
 
-        # Add books
+        # Add subfolders first (at the top)
+        for subfolder in folder.subfolders:
+            folder_item = QStandardItem(f"📂 {subfolder.name}")
+            folder_item.setData(subfolder, Qt.ItemDataRole.UserRole)
+            parent_item.appendRow(folder_item)
+            # Recursively populate subfolder
+            self.populate_tree(subfolder, folder_item)
+
+        # Then add books in this folder (after subfolders)
         for book in folder.books:
             book_item = QStandardItem(f"📄 {book.title}")
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             parent_item.appendRow(book_item)
 
-        # Add subfolders
-        for subfolder in folder.subfolders:
-            folder_item = QStandardItem(f"📂 {subfolder.name}")
-            folder_item.setData(subfolder, Qt.ItemDataRole.UserRole)
-            parent_item.appendRow(folder_item)
-            self.populate_tree(subfolder, folder_item)
-
         # Expand tree
         self.tree.expandAll()
+
+    def show_flat_view(self, books: list[Book]):
+        """Show all books in a flat list.
+
+        Args:
+            books: List of books to display
+        """
+        model = self.tree.model()
+        model.clear()
+
+        # Add all books in a flat list
+        for book in sorted(books, key=lambda b: b.title):
+            book_item = QStandardItem(f"📄 {book.title}")
+            book_item.setData(book, Qt.ItemDataRole.UserRole)
+            model.appendRow(book_item)
 
     def on_search(self, query: str):
         """Handle search input.
