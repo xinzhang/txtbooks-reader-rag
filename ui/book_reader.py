@@ -41,6 +41,7 @@ class BookReader(QWidget):
         self.is_dark_mode = False
         self.font_size = 16
         self.font_family = "PingFang SC"
+        self.line_spacing = 1.8
 
         self.setup_ui()
 
@@ -79,8 +80,20 @@ class BookReader(QWidget):
         self.theme_btn.setToolTip("Toggle dark/light mode")
         self.theme_btn.clicked.connect(self.toggle_theme)
 
+        self.line_spacing_increase_btn = QPushButton("+∥")
+        self.line_spacing_increase_btn.setToolTip("Increase line spacing")
+        self.line_spacing_increase_btn.setFixedWidth(50)
+        self.line_spacing_increase_btn.clicked.connect(self.increase_line_spacing)
+
+        self.line_spacing_decrease_btn = QPushButton("-∥")
+        self.line_spacing_decrease_btn.setToolTip("Decrease line spacing")
+        self.line_spacing_decrease_btn.setFixedWidth(50)
+        self.line_spacing_decrease_btn.clicked.connect(self.decrease_line_spacing)
+
         toolbar.addWidget(self.font_increase_btn)
         toolbar.addWidget(self.font_decrease_btn)
+        toolbar.addWidget(self.line_spacing_increase_btn)
+        toolbar.addWidget(self.line_spacing_decrease_btn)
         toolbar.addWidget(self.theme_btn)
         toolbar.addStretch()
         layout.addLayout(toolbar)
@@ -90,15 +103,7 @@ class BookReader(QWidget):
         self.text_display.setReadOnly(True)
         self.text_display.setFont(QFont(self.font_family, self.font_size))
         self.text_display.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
-        self.text_display.setStyleSheet(
-            f"""
-            QTextEdit {{
-                padding: 20px;
-                line-height: 1.8;
-                background-color: #FFFFFF;
-            }}
-        """
-        )
+        self.update_text_display_style()
         # Track scroll position
         self.text_display.verticalScrollBar().valueChanged.connect(
             self.on_scroll_position_changed
@@ -243,6 +248,43 @@ class BookReader(QWidget):
         self.text_display.setFont(font)
         self.status_bar.showMessage(f"Font size: {self.font_size}px", 2000)
 
+    def increase_line_spacing(self):
+        """Increase line spacing."""
+        if self.line_spacing < 3.0:
+            self.line_spacing += 0.1
+            self.update_text_display_style()
+            self.status_bar.showMessage(f"Line spacing: {self.line_spacing:.1f}", 2000)
+
+    def decrease_line_spacing(self):
+        """Decrease line spacing."""
+        if self.line_spacing > 1.0:
+            self.line_spacing -= 0.1
+            self.update_text_display_style()
+            self.status_bar.showMessage(f"Line spacing: {self.line_spacing:.1f}", 2000)
+
+    def update_text_display_style(self):
+        """Update text display style based on current settings."""
+        if self.is_dark_mode:
+            bg_color = "#1E1E1E"
+            text_color = "#E0E0E0"
+            border_color = "#3E3E42"
+        else:
+            bg_color = "#FFFFFF"
+            text_color = "#333333"
+            border_color = "#E0E0E0"
+
+        self.text_display.setStyleSheet(
+            f"""
+            QTextEdit {{
+                padding: 20px;
+                line-height: {self.line_spacing};
+                background-color: {bg_color};
+                color: {text_color};
+                border: 1px solid {border_color};
+            }}
+        """
+        )
+
     def toggle_theme(self):
         """Toggle between dark and light mode."""
         self.is_dark_mode = not self.is_dark_mode
@@ -252,28 +294,7 @@ class BookReader(QWidget):
 
     def apply_theme(self):
         """Apply current theme."""
-        if self.is_dark_mode:
-            # Dark mode colors
-            bg_color = "#1E1E1E"
-            text_color = "#E0E0E0"
-            border_color = "#3E3E42"
-        else:
-            # Light mode colors
-            bg_color = "#FFFFFF"
-            text_color = "#333333"
-            border_color = "#E0E0E0"
-
-        self.text_display.setStyleSheet(
-            f"""
-            QTextEdit {{
-                padding: 20px;
-                line-height: 1.8;
-                background-color: {bg_color};
-                color: {text_color};
-                border: 1px solid {border_color};
-            }}
-        """
-        )
+        self.update_text_display_style()
 
     def format_size(self, size_bytes: int) -> str:
         """Format file size in human-readable format.
