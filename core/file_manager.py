@@ -63,8 +63,8 @@ class FileManager:
                     book = self._create_book_from_file(item)
                     if book:
                         folder.books.append(book)
-                        # Save to database
-                        self.database.save_book(book)
+                        # Note: Database save removed to avoid threading issues
+                        # Books will be saved when needed (e.g., when opened)
 
                 elif item.is_dir() and recursive:
                     # Skip hidden directories
@@ -118,6 +118,8 @@ class FileManager:
                 content_preview=preview,
             )
 
+            # Note: Database save removed to avoid threading issues
+            # Books will be saved when needed (e.g., when opened)
             logger.debug(f"Created book: {book.title}")
             return book
 

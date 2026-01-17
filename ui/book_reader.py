@@ -41,7 +41,7 @@ class BookReader(QWidget):
         self.is_dark_mode = False
         self.font_size = 16
         self.font_family = "PingFang SC"
-        self.line_spacing = 3
+        self.line_spacing = 12  # Default value
 
         self.setup_ui()
 
@@ -250,14 +250,14 @@ class BookReader(QWidget):
 
     def increase_line_spacing(self):
         """Increase line spacing."""
-        if self.line_spacing < 10:
+        if self.line_spacing < 20:
             self.line_spacing += 1
             self.update_text_display_style()
             self.status_bar.showMessage(f"Line spacing: {self.line_spacing}", 2000)
 
     def decrease_line_spacing(self):
         """Decrease line spacing."""
-        if self.line_spacing > 1:
+        if self.line_spacing > 10:
             self.line_spacing -= 1
             self.update_text_display_style()
             self.status_bar.showMessage(f"Line spacing: {self.line_spacing}", 2000)
@@ -284,6 +284,11 @@ class BookReader(QWidget):
             }}
         """
         )
+
+        # Save current scroll position
+        scrollbar = self.text_display.verticalScrollBar()
+        current_scroll_pos = scrollbar.value()
+
         # Use QTextBlockFormat for line spacing
         cursor = self.text_display.textCursor()
         format = cursor.blockFormat()
@@ -292,6 +297,9 @@ class BookReader(QWidget):
         cursor.mergeBlockFormat(format)
         cursor.clearSelection()
         self.text_display.setTextCursor(cursor)
+
+        # Restore scroll position
+        scrollbar.setValue(current_scroll_pos)
 
     def toggle_theme(self):
         """Toggle between dark and light mode."""
