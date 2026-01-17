@@ -24,6 +24,16 @@ class FileManager:
         self.database = database
         self.encoding_detector = EncodingDetector()
         self.supported_extensions = {".txt"}
+        self._cancelled = False  # Cancellation flag
+
+    def cancel_scan(self):
+        """Cancel the current scan operation."""
+        self._cancelled = True
+        logger.info("Scan cancellation requested")
+
+    def reset_cancel(self):
+        """Reset cancellation flag for next scan."""
+        self._cancelled = False
 
     def scan_directory(self, path: Path, recursive: bool = True) -> BookFolder:
         """Scan directory and create folder structure.
@@ -35,6 +45,7 @@ class FileManager:
         Returns:
             BookFolder instance with all books
         """
+        self._cancelled = False  # Reset cancellation flag
         logger.info(f"Scanning directory: {path}")
 
         if not path.exists() or not path.is_dir():
@@ -55,9 +66,19 @@ class FileManager:
         """
         folder = BookFolder(path=folder_path, name=folder_path.name)
 
+        # Check for cancellation
+        if self._cancelled:
+            logger.info("Scan cancelled by user")
+            return folder
+
         try:
             # Scan for files and directories
             for item in sorted(folder_path.iterdir()):
+                # Check for cancellation before each item
+                if self._cancelled:
+                    logger.info("Scan cancelled by user")
+                    return folder
+
                 if item.is_file() and item.suffix.lower() in self.supported_extensions:
                     # Create book from file
                     book = self._create_book_from_file(item)

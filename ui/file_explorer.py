@@ -268,16 +268,17 @@ class FileExplorer(QWidget):
     def cancel_scan(self):
         """Cancel the current scan operation."""
         if self.scan_worker and self.scan_worker.isRunning():
-            self.scan_worker.terminate()
-            self.scan_worker.wait(1000)  # Wait up to 1 second for termination
-            logger.info("Scan cancelled by user")
+            # Request cancellation through file_manager
+            self.file_manager.cancel_scan()
+            logger.info("Scan cancel requested, waiting for thread to finish...")
 
-            # Reset UI
-            self.import_btn.setEnabled(True)
-            self.import_btn.setText("📁 Import")
-            self.cancel_btn.setVisible(False)
-            self.status_label.setText("Scan cancelled")
-            self.progress_bar.setVisible(False)
+            # Don't terminate - let the thread finish gracefully
+            # The scan loop will check the cancellation flag
+            self.status_label.setText("Cancelling scan...")
+
+            # Disable buttons to prevent double-click
+            self.cancel_btn.setEnabled(False)
+            self.import_btn.setEnabled(False)
 
     def scan_directory(self, path: Path):
         """Scan directory in background.
