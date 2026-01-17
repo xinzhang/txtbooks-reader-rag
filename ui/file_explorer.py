@@ -83,6 +83,7 @@ class FileExplorer(QWidget):
         self.view_mode = "tree"  # "tree", "flat", or "edit"
         self.edit_mode_selected_books = set()  # Set of selected book IDs in edit mode
         self.last_clicked_index = None  # For shift-click selection
+        self.current_click_handler = None  # Track which handler is connected
 
         self.setup_ui()
         self.setMinimumWidth(250)
@@ -126,12 +127,65 @@ class FileExplorer(QWidget):
         self.search_bar.textChanged.connect(self.on_search)
         layout.addWidget(self.search_bar)
 
-        # Delete button (only visible in edit mode)
-        self.delete_btn = QPushButton("🗑️ Delete Selected")
-        self.delete_btn.setStyleSheet("background-color: #ff4444; color: white; font-weight: bold; padding: 8px;")
+        # Edit mode buttons (only visible in edit mode)
+        edit_buttons_layout = QHBoxLayout()
+
+        # Delete button (icon only with tooltip)
+        self.delete_btn = QPushButton("🗑️")
+        self.delete_btn.setToolTip("Delete Selected")
+        self.delete_btn.setFixedSize(36, 24)  # Compact size: 36px wide, 24px high
+        self.delete_btn.setStyleSheet("""
+            QPushButton {
+                font-size: 12px;
+                padding: 0px;
+                border: 1px solid #555;
+                border-radius: 3px;
+                background-color: #3c3c3c;
+                color: #ffffff;
+            }
+            QPushButton:hover {
+                background-color: #4a4a4a;
+                border-color: #666;
+            }
+            QPushButton:disabled {
+                color: #666;
+                background-color: #2a2a2a;
+                border-color: #444;
+            }
+        """)
         self.delete_btn.clicked.connect(self.delete_selected_books)
         self.delete_btn.setVisible(False)
-        layout.addWidget(self.delete_btn)
+        edit_buttons_layout.addWidget(self.delete_btn)
+
+        # Clear selection button (icon only with tooltip)
+        self.clear_btn = QPushButton("🔄")
+        self.clear_btn.setToolTip("Clear Selection")
+        self.clear_btn.setFixedSize(36, 24)  # Compact size: 36px wide, 24px high
+        self.clear_btn.setStyleSheet("""
+            QPushButton {
+                font-size: 12px;
+                padding: 0px;
+                border: 1px solid #555;
+                border-radius: 3px;
+                background-color: #3c3c3c;
+                color: #ffffff;
+            }
+            QPushButton:hover {
+                background-color: #4a4a4a;
+                border-color: #666;
+            }
+            QPushButton:disabled {
+                color: #666;
+                background-color: #2a2a2a;
+                border-color: #444;
+            }
+        """)
+        self.clear_btn.clicked.connect(self.clear_selection)
+        self.clear_btn.setVisible(False)
+        edit_buttons_layout.addWidget(self.clear_btn)
+
+        edit_buttons_layout.addStretch()
+        layout.addLayout(edit_buttons_layout)
 
         # File tree
         self.tree = QTreeView()
@@ -142,6 +196,7 @@ class FileExplorer(QWidget):
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)  # Default mode
         self.tree.setIndentation(20)
         self.tree.clicked.connect(self.on_item_clicked)
+        self.current_click_handler = "on_item_clicked"
         layout.addWidget(self.tree)
 
         # Status label
@@ -215,19 +270,43 @@ class FileExplorer(QWidget):
         # Show/hide delete button and search bar based on mode
         if self.view_mode == "edit":
             self.delete_btn.setVisible(True)
-            self.search_bar.setEnabled(False)
-            self.tree.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
-            self.tree.clicked.disconnect(self.on_item_clicked)
-            self.tree.clicked.connect(self.on_edit_item_clicked)
+            self.clear_btn.setVisible(True)
+            self.search_bar.setEnabled(True)  # Enable search in edit mode
+            # Enable checkboxes in tree view
+            self.tree.setModel(QStandardItemModel())
+            self.tree.model().itemChanged.connect(self.on_edit_item_changed)
+            # Switch to edit mode handler
+            if self.current_click_handler == "on_item_clicked":
+                try:
+                    self.tree.clicked.disconnect(self.on_item_clicked)
+                except TypeError:
+                    pass  # Already disconnected
+            if self.current_click_handler != "on_edit_item_clicked":
+                self.tree.clicked.connect(self.on_edit_item_clicked)
+                self.current_click_handler = "on_edit_item_clicked"
             # Clear selection when switching to edit mode
             self.edit_mode_selected_books.clear()
             self.last_clicked_index = None
+            self.update_edit_buttons()
         else:
             self.delete_btn.setVisible(False)
+            self.clear_btn.setVisible(False)
             self.search_bar.setEnabled(True)
+            # Disable checkboxes and restore normal tree
+            try:
+                self.tree.model().itemChanged.disconnect(self.on_edit_item_changed)
+            except:
+                pass
             self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-            self.tree.clicked.disconnect(self.on_edit_item_clicked)
-            self.tree.clicked.connect(self.on_item_clicked)
+            # Switch to normal view handler
+            if self.current_click_handler == "on_edit_item_clicked":
+                try:
+                    self.tree.clicked.disconnect(self.on_edit_item_clicked)
+                except TypeError:
+                    pass  # Already disconnected
+            if self.current_click_handler != "on_item_clicked":
+                self.tree.clicked.connect(self.on_item_clicked)
+                self.current_click_handler = "on_item_clicked"
             # Clear edit mode selection
             self.edit_mode_selected_books.clear()
             self.last_clicked_index = None
@@ -354,12 +433,20 @@ class FileExplorer(QWidget):
             return
 
         if not query.strip():
-            # Show all
-            self.populate_tree(self.current_folder)
+            # Show all based on current view mode
+            if self.view_mode == "edit":
+                self.populate_edit_tree(self.current_folder)
+            elif self.view_mode == "tree":
+                self.populate_tree(self.current_folder)
+            else:  # flat
+                self.show_flat_view(self.all_books)
         else:
             # Filter results
             results = self.search_engine.search(query)
-            self.show_search_results(results)
+            if self.view_mode == "edit":
+                self.show_edit_search_results(results)
+            else:
+                self.show_search_results(results)
 
     def show_search_results(self, books: list[Book]):
         """Show search results in tree.
@@ -381,6 +468,24 @@ class FileExplorer(QWidget):
             search_item.appendRow(book_item)
 
         self.tree.expandAll()
+
+    def show_edit_search_results(self, books: list[Book]):
+        """Show search results in edit mode with checkboxes.
+
+        Args:
+            books: List of matching books
+        """
+        model = self.tree.model()
+        model.clear()
+
+        # Add matching books with checkboxes
+        for book in books:
+            checkbox_state = Qt.CheckState.Checked if book.id in self.edit_mode_selected_books else Qt.CheckState.Unchecked
+            book_item = QStandardItem(book.title)
+            book_item.setData(book, Qt.ItemDataRole.UserRole)
+            book_item.setCheckable(True)
+            book_item.setCheckState(checkbox_state)
+            model.appendRow(book_item)
 
     def on_item_clicked(self, index):
         """Handle tree item click.
@@ -407,14 +512,23 @@ class FileExplorer(QWidget):
         if parent_item is None:
             model.clear()
             parent_item = model.invisibleRootItem()
-            # Reset selection
-            self.edit_mode_selected_books.clear()
+            # Don't clear selection - preserve it when rebuilding
 
-        # Add subfolders first (at the top)
+        # Add subfolders first (at the top) - folders are selectable for bulk operations
         for subfolder in folder.subfolders:
+            # Check if all books in this folder are selected
+            folder_books = self._get_all_books_in_folder(subfolder)
+            all_selected = all(book.id in self.edit_mode_selected_books for book in folder_books) if folder_books else False
+            some_selected = any(book.id in self.edit_mode_selected_books for book in folder_books) if folder_books else False
+
+            # Set checkbox state: checked if all selected, partially if some, unchecked if none
+            checkbox_state = Qt.CheckState.Checked if all_selected else (Qt.CheckState.PartiallyChecked if some_selected else Qt.CheckState.Unchecked)
+
             folder_item = QStandardItem(f"📂 {subfolder.name}")
             folder_item.setData(subfolder, Qt.ItemDataRole.UserRole)
-            folder_item.setSelectable(False)  # Folders not selectable in edit mode
+            folder_item.setCheckable(True)
+            folder_item.setCheckState(checkbox_state)
+            folder_item.setSelectable(True)  # Folders are now selectable
             parent_item.appendRow(folder_item)
             # Recursively populate subfolder
             self.populate_edit_tree(subfolder, folder_item)
@@ -422,7 +536,7 @@ class FileExplorer(QWidget):
         # Then add books in this folder (after subfolders)
         for book in folder.books:
             checkbox_state = Qt.CheckState.Checked if book.id in self.edit_mode_selected_books else Qt.CheckState.Unchecked
-            book_item = QStandardItem(f"{'☑' if book.id in self.edit_mode_selected_books else '☐'} {book.title}")
+            book_item = QStandardItem(book.title)  # No emoji, just the title
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             book_item.setCheckable(True)
             book_item.setCheckState(checkbox_state)
@@ -431,107 +545,154 @@ class FileExplorer(QWidget):
         # Expand tree
         self.tree.expandAll()
 
+    def _get_all_books_in_folder(self, folder: BookFolder) -> list:
+        """Recursively get all books in a folder.
+
+        Args:
+            folder: BookFolder to search
+
+        Returns:
+            List of all books in folder and subfolders
+        """
+        books = list(folder.books)
+        for subfolder in folder.subfolders:
+            books.extend(self._get_all_books_in_folder(subfolder))
+        return books
+
+    def on_edit_item_changed(self, item):
+        """Handle checkbox state change in edit mode.
+
+        Args:
+            item: The QStandardItem that changed
+        """
+        from PyQt6.QtGui import QGuiApplication
+
+        # Check if Shift is held down
+        modifiers = QGuiApplication.keyboardModifiers()
+        is_shift_pressed = modifiers == Qt.KeyboardModifier.ShiftModifier
+
+        data = item.data(Qt.ItemDataRole.UserRole)
+        new_state = item.checkState()
+
+        if isinstance(data, Book):
+            # Shift+Click: Handle range selection
+            if is_shift_pressed and self.last_clicked_index is not None:
+                # Get all books in current view
+                all_book_indices = self._collect_all_book_indices()
+
+                if all_book_indices and len(all_book_indices) > 1:
+                    # Find current item's index
+                    current_index = item.index()
+                    try:
+                        current_pos = all_book_indices.index(current_index)
+                        last_pos = all_book_indices.index(self.last_clicked_index)
+
+                        # Determine range
+                        start_pos = min(last_pos, current_pos)
+                        end_pos = max(last_pos, current_pos)
+
+                        # Toggle all books in range
+                        for pos in range(start_pos, end_pos + 1):
+                            idx = all_book_indices[pos]
+                            book_item = self.tree.model().itemFromIndex(idx)
+                            book_data = book_item.data(Qt.ItemDataRole.UserRole)
+
+                            if isinstance(book_data, Book):
+                                if new_state == Qt.CheckState.Checked:
+                                    self.edit_mode_selected_books.add(book_data.id)
+                                    book_item.setCheckState(Qt.CheckState.Checked)
+                                else:
+                                    self.edit_mode_selected_books.discard(book_data.id)
+                                    book_item.setCheckState(Qt.CheckState.Unchecked)
+
+                        # Update delete button
+                        self.update_edit_buttons()
+                        return  # Don't process normal click
+
+                    except (ValueError, IndexError):
+                        pass  # Fall through to normal click
+
+            # Normal click: Just this book
+            if new_state == Qt.CheckState.Checked:
+                self.edit_mode_selected_books.add(data.id)
+            else:
+                self.edit_mode_selected_books.discard(data.id)
+
+            logger.debug(f"Book checkbox changed: {data.title} -> {new_state}")
+
+        elif isinstance(data, BookFolder):
+            # Folder checkbox changed - select/deselect all books in folder
+            folder_books = self._get_all_books_in_folder(data)
+            if new_state == Qt.CheckState.Checked:
+                # Select all books in folder
+                for book in folder_books:
+                    self.edit_mode_selected_books.add(book.id)
+                logger.debug(f"Folder selected: {data.name} ({len(folder_books)} books)")
+            elif new_state == Qt.CheckState.Unchecked:
+                # Deselect all books in folder
+                for book in folder_books:
+                    self.edit_mode_selected_books.discard(book.id)
+                logger.debug(f"Folder deselected: {data.name} ({len(folder_books)} books)")
+
+            # Update the tree display to reflect changes
+            self.populate_edit_tree(self.current_folder)
+
+        # Update delete button
+        self.update_edit_buttons()
+
     def on_edit_item_clicked(self, index):
-        """Handle item click in edit mode with Shift+Click support.
+        """Handle item click in edit mode - track for Shift+Click.
 
         Args:
             index: Clicked model index
         """
-        from PyQt6.QtGui import QGuiApplication
-        from PyQt6.QtCore import QItemSelectionModel
+        # Store the last clicked index for Shift+Click range selection
+        item = self.tree.model().itemFromIndex(index)
+        if item and item.isCheckable():
+            self.last_clicked_index = index
 
-        model = self.tree.model()
-        item = model.itemFromIndex(index)
-        data = item.data(Qt.ItemDataRole.UserRole)
+    def _collect_all_book_indices(self) -> list:
+        """Collect all book indices currently visible in the tree.
 
-        # Only handle books, not folders
-        if not isinstance(data, Book):
-            return
-
-        keyboard_modifiers = QGuiApplication.keyboardModifiers()
-
-        # Handle Shift+Click for range selection
-        if keyboard_modifiers == Qt.KeyboardModifier.ShiftModifier and self.last_clicked_index is not None:
-            # Get all book indices in the model
-            book_indices = []
-            self._collect_book_indices(model.invisibleRootItem(), [], book_indices)
-
-            if book_indices:
-                # Find positions of last clicked and current index
-                try:
-                    last_pos = book_indices.index(self.last_clicked_index)
-                    current_pos = book_indices.index(index)
-                except ValueError:
-                    last_pos = 0
-                    current_pos = book_indices.index(index) if index in book_indices else 0
-
-                # Select range
-                start = min(last_pos, current_pos)
-                end = max(last_pos, current_pos)
-
-                # Clear current selection
-                self.tree.selectionModel().clearSelection()
-
-                # Select all items in range
-                for i in range(start, end + 1):
-                    book_index = book_indices[i]
-                    book_data = model.itemFromIndex(book_index).data(Qt.ItemDataRole.UserRole)
-                    if isinstance(book_data, Book):
-                        self.tree.selectionModel().select(book_index, QItemSelectionModel.SelectionFlag.Select)
-                        self.edit_mode_selected_books.add(book_data.id)
-
-        # Regular click - toggle selection
-        else:
-            # Toggle checkbox state
-            if item.isCheckable():
-                new_state = Qt.CheckState.Unchecked if item.checkState() == Qt.CheckState.Checked else Qt.CheckState.Checked
-                item.setCheckState(new_state)
-
-                # Update checkbox icon
-                icon = '☑' if new_state == Qt.CheckState.Checked else '☐'
-                item.setText(f"{icon} {data.title}")
-
-                # Update selected books set
-                if new_state == Qt.CheckState.Checked:
-                    self.edit_mode_selected_books.add(data.id)
-                else:
-                    self.edit_mode_selected_books.discard(data.id)
-
-        # Update delete button text
-        self.update_delete_button()
-
-        # Store last clicked index for Shift+Click
-        self.last_clicked_index = index
-
-    def _collect_book_indices(self, parent_item, path, book_indices):
-        """Recursively collect all book indices in the model.
-
-        Args:
-            parent_item: Parent item to start from
-            path: Current path (for recursion)
-            book_indices: List to fill with book indices
+        Returns:
+            List of book indices in display order
         """
-        for row in range(parent_item.rowCount()):
-            child = parent_item.child(row)
-            index = child.index()
-            data = child.data(Qt.ItemDataRole.UserRole)
+        book_indices = []
+        model = self.tree.model()
 
-            if isinstance(data, Book):
-                book_indices.append(index)
+        def collect_items(parent_item):
+            for row in range(parent_item.rowCount()):
+                child = parent_item.child(row)
+                if child:
+                    data = child.data(Qt.ItemDataRole.UserRole)
+                    if isinstance(data, Book):
+                        book_indices.append(child.index())
+                    # Recurse into children
+                    if child.hasChildren():
+                        collect_items(child)
 
-            # Recurse into folders
-            if parent_item.child(row, 0):
-                self._collect_book_indices(parent_item.child(row), path + [row], book_indices)
+        collect_items(model.invisibleRootItem())
+        return book_indices
 
-    def update_delete_button(self):
-        """Update delete button text with selection count."""
+    def update_edit_buttons(self):
+        """Update edit buttons state based on selection."""
         count = len(self.edit_mode_selected_books)
         if count > 0:
-            self.delete_btn.setText(f"🗑️ Delete Selected ({count})")
             self.delete_btn.setEnabled(True)
+            self.clear_btn.setEnabled(True)
+            self.delete_btn.setToolTip(f"Delete Selected ({count})")
         else:
-            self.delete_btn.setText("🗑️ Delete Selected")
             self.delete_btn.setEnabled(False)
+            self.clear_btn.setEnabled(False)
+            self.delete_btn.setToolTip("Delete Selected")
+
+    def clear_selection(self):
+        """Clear all selections in edit mode."""
+        self.edit_mode_selected_books.clear()
+        self.last_clicked_index = None
+        self.populate_edit_tree(self.current_folder)
+        self.update_edit_buttons()
+        logger.info("Cleared all selections in edit mode")
 
     def delete_selected_books(self):
         """Delete selected books from disk and database."""
@@ -573,7 +734,7 @@ class FileExplorer(QWidget):
         # Clear selection
         self.edit_mode_selected_books.clear()
         self.last_clicked_index = None
-        self.update_delete_button()
+        self.update_edit_buttons()
 
         # Refresh the library
         if self.current_library_path and self.current_library_path.exists():

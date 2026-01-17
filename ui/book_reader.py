@@ -177,6 +177,9 @@ class BookReader(QWidget):
         self.current_content = content
         self.text_display.setPlainText(content)
 
+        # Apply line spacing after content is loaded
+        self.update_text_display_style()
+
         # Update status
         total_chars = len(content)
         self.status_bar.showMessage(
