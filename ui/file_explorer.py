@@ -86,8 +86,7 @@ class FileExplorer(QWidget):
         self.current_click_handler = None  # Track which handler is connected
 
         self.setup_ui()
-        self.setMinimumWidth(250)
-        self.setMaximumWidth(400)
+        self.setMinimumWidth(200)  # Minimum width, but no maximum
 
         # Load last import path on startup
         self.load_last_import_path()
@@ -641,7 +640,7 @@ class FileExplorer(QWidget):
         self.update_edit_buttons()
 
     def on_edit_item_clicked(self, index):
-        """Handle item click in edit mode - track for Shift+Click.
+        """Handle item click in edit mode - track for Shift+Click and load book.
 
         Args:
             index: Clicked model index
@@ -650,6 +649,11 @@ class FileExplorer(QWidget):
         item = self.tree.model().itemFromIndex(index)
         if item and item.isCheckable():
             self.last_clicked_index = index
+
+            # Load book in reader panel when clicked
+            data = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(data, Book):
+                self.book_selected.emit(data)
 
     def _collect_all_book_indices(self) -> list:
         """Collect all book indices currently visible in the tree.
