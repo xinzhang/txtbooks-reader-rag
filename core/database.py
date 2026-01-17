@@ -386,6 +386,52 @@ class Database:
             logger.error(f"Failed to get book preferences: {e}")
             return None
 
+    def delete_book(self, book_id: str) -> bool:
+        """Delete a book and all its associated data from database.
+
+        Args:
+            book_id: Book ID to delete
+
+        Returns:
+            True if successful
+        """
+        try:
+            cursor = self.conn.cursor()
+            # Delete reading progress first (foreign key)
+            cursor.execute("DELETE FROM reading_progress WHERE book_id = ?", (book_id,))
+            # Delete bookmarks
+            cursor.execute("DELETE FROM bookmarks WHERE book_id = ?", (book_id,))
+            # Delete book
+            cursor.execute("DELETE FROM books WHERE id = ?", (book_id,))
+            self.conn.commit()
+            logger.info(f"Deleted book {book_id} from database")
+            return True
+        except sqlite3.Error as e:
+            logger.error(f"Failed to delete book: {e}")
+            return False
+
+    def delete_books(self, book_ids: list[str]) -> bool:
+        """Delete multiple books and their associated data from database.
+
+        Args:
+            book_ids: List of book IDs to delete
+
+        Returns:
+            True if all deletions successful
+        """
+        try:
+            cursor = self.conn.cursor()
+            for book_id in book_ids:
+                cursor.execute("DELETE FROM reading_progress WHERE book_id = ?", (book_id,))
+                cursor.execute("DELETE FROM bookmarks WHERE book_id = ?", (book_id,))
+                cursor.execute("DELETE FROM books WHERE id = ?", (book_id,))
+            self.conn.commit()
+            logger.info(f"Deleted {len(book_ids)} books from database")
+            return True
+        except sqlite3.Error as e:
+            logger.error(f"Failed to delete books: {e}")
+            return False
+
     def close(self):
         """Close database connection."""
         if self.conn:
