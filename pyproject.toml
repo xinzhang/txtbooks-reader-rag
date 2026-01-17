@@ -1,0 +1,20 @@
+[project]
+name = "txt-book-reader"
+version = "1.0.0"
+description = "Professional Chinese book reader application with PyQt6"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "chardet>=5.2.0",
+    "pyqt6>=6.10.2",
+]
+
+[project.scripts]
+txtbook-reader = "main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv]
+dev-dependencies = []
