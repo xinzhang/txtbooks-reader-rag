@@ -126,9 +126,11 @@ class VectorStore:
             threshold = threshold or self.config.similarity_threshold
 
             logger.debug(f"Searching for: {query} (top_k={top_k}, threshold={threshold})")
+            logger.debug(f"Book ID: {book_id}")
 
             # Generate query embedding
             query_embedding = self.embedding_service.embed_query(query)
+            logger.debug(f"Query embedding generated: {len(query_embedding)} dimensions")
 
             # Search in ChromaDB
             results = self.collection.query(
@@ -136,6 +138,8 @@ class VectorStore:
                 n_results=top_k * 2,  # Get more results, then filter
                 where={"book_id": book_id}  # Only search within this book
             )
+
+            logger.debug(f"Raw results: {len(results['ids'][0]) if results['ids'] else 0} chunks found")
 
             # Process results
             retrieval_results = []
@@ -148,8 +152,11 @@ class VectorStore:
                     # L2 distance: lower is better, convert to cosine-like similarity
                     similarity = 1 / (1 + distance)
 
+                    logger.debug(f"Chunk {idx}: distance={distance:.4f}, similarity={similarity:.4f}")
+
                     # Filter by threshold
                     if similarity < threshold:
+                        logger.debug(f"  -> Filtered out (below threshold {threshold})")
                         continue
 
                     # Get metadata

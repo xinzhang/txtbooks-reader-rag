@@ -110,7 +110,7 @@ class RAGConfig:
 
     # Retrieval settings
     top_k: int = 5                   # Number of chunks to retrieve
-    similarity_threshold: float = 0.7  # Minimum similarity score
+    similarity_threshold: float = 0.3  # Minimum similarity score (lowered from 0.7, which was too strict)
 
     # LLM settings
     llm_model: str = "gpt-4o-mini"   # Model for chat

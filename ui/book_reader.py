@@ -27,6 +27,7 @@ class BookReader(QWidget):
     """Book reader panel component."""
 
     rag_import_complete = pyqtSignal(str)  # book_id
+    open_chat_requested = pyqtSignal(object)  # Book
 
     def __init__(self, database: Database):
         """Initialize book reader.
@@ -216,6 +217,26 @@ class BookReader(QWidget):
         if self.load_worker:
             self.load_worker.wait()
             self.load_worker = None
+
+    def clear_book(self):
+        """Clear the currently displayed book."""
+        logger.info("Clearing book display")
+
+        # Clear current book and content
+        self.current_book = None
+        self.current_content = ""
+
+        # Clear UI elements
+        self.header.setText("📖 No book selected")
+        self.text_display.clear()
+        self.metadata_bar.setText("")
+
+        # Disable RAG buttons
+        self.rag_generate_btn.setEnabled(False)
+        self.open_chat_btn.setEnabled(False)
+
+        # Clear status
+        self.status_bar.showMessage("No book loaded")
 
     def on_book_loaded(self, content: str, encoding: str):
         """Handle book load completion.
@@ -517,47 +538,6 @@ class BookReader(QWidget):
             QMessageBox.warning(self, "No Book", "Please load a book first.")
             return
 
-        # Check if book is indexed
-        try:
-            from core.vector_store import VectorStore
-            from models.rag import RAGConfig
-
-            config = RAGConfig()
-            vector_store = VectorStore(config)
-            stats = vector_store.get_book_stats(self.current_book.id)
-
-            if stats['chunk_count'] == 0:
-                reply = QMessageBox.question(
-                    self,
-                    "Book Not Imported",
-                    f"This book hasn't been imported for RAG yet.\n\n"
-                    f"Do you want to import it now?",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-                )
-                if reply == QMessageBox.StandardButton.Yes:
-                    self.generate_rag_index()
-                return
-
-            # TODO: Open chat panel (will be implemented in Phase 2)
-            QMessageBox.information(
-                self,
-                "Chat Coming Soon",
-                f"Chat panel for {self.current_book.title} will be available in Phase 2!\n\n"
-                f"The book has {stats['chunk_count']} indexed chunks ready for chat."
-            )
-
-        except ImportError:
-            QMessageBox.critical(
-                self,
-                "Missing Dependencies",
-                "RAG dependencies not installed.\n\n"
-                "Run: pip install chromadb litellm jieba"
-            )
-        except Exception as e:
-            logger.error(f"Failed to open chat: {e}")
-            QMessageBox.critical(
-                self,
-                "Error",
-                f"Failed to open chat:\n{str(e)}"
-            )
+        # Emit signal to open chat panel in main window
+        self.open_chat_requested.emit(self.current_book)
 

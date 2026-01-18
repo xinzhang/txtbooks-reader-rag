@@ -64,6 +64,7 @@ class FileExplorer(QWidget):
     """File explorer sidebar component."""
 
     book_selected = pyqtSignal(object)  # Book
+    library_imported = pyqtSignal()  # Emitted when new library is imported
 
     def __init__(self, file_manager: FileManager, database: Database):
         """Initialize file explorer.
@@ -451,6 +452,9 @@ class FileExplorer(QWidget):
         self.import_btn.setEnabled(True)
 
         logger.info(f"Scan complete: {len(self.all_books)} books")
+
+        # Emit signal to notify main window that library was imported
+        self.library_imported.emit()
 
     def on_scan_error(self, error_msg: str):
         """Handle scan error.

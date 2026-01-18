@@ -9,6 +9,7 @@ from PyQt6.QtWidgets import (
     QSplitter,
     QFileDialog,
     QMessageBox,
+    QDockWidget,
 )
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QAction, QIcon
@@ -18,6 +19,7 @@ from core.file_manager import FileManager
 from core.database import Database
 from ui.file_explorer import FileExplorer
 from ui.book_reader import BookReader
+from ui.chat_panel import ChatPanel
 from utils.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -31,6 +33,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.database = None
         self.file_manager = None
+        self.chat_panel = None  # Will be created when needed
 
         self.setup_database()
         self.setup_ui()
@@ -118,6 +121,10 @@ class MainWindow(QMainWindow):
         self.file_explorer.book_selected.connect(self.on_book_selected)
         # Connect RAG import complete to refresh file explorer
         self.book_reader.rag_import_complete.connect(self.on_rag_import_complete)
+        # Connect chat panel open request
+        self.book_reader.open_chat_requested.connect(self.open_chat_panel)
+        # Connect library import to clear current state
+        self.file_explorer.library_imported.connect(self.on_library_imported)
 
     def on_book_selected(self, book: Book):
         """Handle book selection.
@@ -166,6 +173,77 @@ class MainWindow(QMainWindow):
                 pass
         else:
             logger.error(f"Book {book_id} not found in database!")
+
+    def open_chat_panel(self, book: Book):
+        """Open chat panel for a book.
+
+        Args:
+            book: Book to chat with
+        """
+        # Check if book has been RAG imported
+        if not book.rag_imported:
+            QMessageBox.warning(
+                self,
+                "RAG Not Imported",
+                f"Please import '{book.title}' to RAG first before starting a chat.\n\nClick the '📖 RAG Import' button to begin."
+            )
+            return
+
+        # Close existing chat panel if open
+        if self.chat_panel:
+            self.close_chat_panel()
+
+        # Create new chat panel
+        logger.info(f"Opening chat panel for book: {book.title}")
+        self.chat_panel = ChatPanel(book, self.database)
+
+        # Set minimum width for chat panel
+        self.chat_panel.setMinimumWidth(400)
+
+        # Add as dock widget on the right side
+        from PyQt6.QtCore import Qt
+        dock = QDockWidget("💬 Chat", self)
+        dock.setWidget(self.chat_panel)
+        dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetClosable)
+        dock.widget().destroyed.connect(self.on_chat_panel_closed)
+
+        # Set initial size for dock widget
+        dock.setMinimumWidth(400)
+        dock.setMaximumWidth(600)
+
+        # Add to main window (right side)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+
+        logger.info("Chat panel opened")
+
+    def close_chat_panel(self):
+        """Close the current chat panel."""
+        if self.chat_panel:
+            logger.info("Closing chat panel")
+            # Find and close the dock widget
+            for dock in self.findChildren(QDockWidget):
+                if dock.widget() == self.chat_panel:
+                    dock.close()
+                    break
+            self.chat_panel = None
+            logger.info("Chat panel closed")
+
+    def on_chat_panel_closed(self):
+        """Handle chat panel closed event."""
+        logger.info("Chat panel closed by user")
+        self.chat_panel = None
+
+    def on_library_imported(self):
+        """Handle library import event - clear current state."""
+        logger.info("Library imported - clearing current state")
+
+        # Clear the book reader
+        self.book_reader.clear_book()
+
+        # Close chat panel if open
+        if self.chat_panel:
+            logger.info("Closing chat panel after library import")
+            self.close_chat_panel()
 
     def show_about(self):
         """Show about dialog."""
