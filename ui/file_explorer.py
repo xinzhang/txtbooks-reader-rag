@@ -454,7 +454,9 @@ class FileExplorer(QWidget):
 
         # Then add books in this folder (after subfolders)
         for book in folder.books:
-            book_item = QStandardItem(f"📄 {book.title}")
+            # Display chapter count if available
+            title = f"📄 {book.title}" + (f" ({book.chapter_count})" if book.chapter_count else "")
+            book_item = QStandardItem(title)
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             parent_item.appendRow(book_item)
 
@@ -472,7 +474,9 @@ class FileExplorer(QWidget):
 
         # Add all books in a flat list
         for book in sorted(books, key=lambda b: b.title):
-            book_item = QStandardItem(f"📄 {book.title}")
+            # Display chapter count if available
+            title = f"📄 {book.title}" + (f" ({book.chapter_count})" if book.chapter_count else "")
+            book_item = QStandardItem(title)
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             model.appendRow(book_item)
 
@@ -516,7 +520,9 @@ class FileExplorer(QWidget):
 
         # Add matching books
         for book in books:
-            book_item = QStandardItem(f"📄 {book.title}")
+            # Display chapter count if available
+            title = f"📄 {book.title}" + (f" ({book.chapter_count})" if book.chapter_count else "")
+            book_item = QStandardItem(title)
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             search_item.appendRow(book_item)
 
@@ -534,7 +540,9 @@ class FileExplorer(QWidget):
         # Add matching books with checkboxes
         for book in books:
             checkbox_state = Qt.CheckState.Checked if book.id in self.edit_mode_selected_books else Qt.CheckState.Unchecked
-            book_item = QStandardItem(book.title)
+            # Display chapter count if available
+            title = book.title + (f" ({book.chapter_count})" if book.chapter_count else "")
+            book_item = QStandardItem(title)
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             book_item.setCheckable(True)
             book_item.setCheckState(checkbox_state)
@@ -589,7 +597,9 @@ class FileExplorer(QWidget):
         # Then add books in this folder (after subfolders)
         for book in folder.books:
             checkbox_state = Qt.CheckState.Checked if book.id in self.edit_mode_selected_books else Qt.CheckState.Unchecked
-            book_item = QStandardItem(book.title)  # No emoji, just the title
+            # Display chapter count if available (no emoji in edit mode)
+            title = book.title + (f" ({book.chapter_count})" if book.chapter_count else "")
+            book_item = QStandardItem(title)
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             book_item.setCheckable(True)
             book_item.setCheckState(checkbox_state)

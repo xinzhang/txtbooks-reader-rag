@@ -1,5 +1,6 @@
 """File management and scanning functionality."""
 
+import re
 from pathlib import Path
 from typing import List, Optional
 from datetime import datetime
@@ -127,6 +128,9 @@ class FileManager:
             # Generate content preview (first 500 chars)
             preview = self._get_content_preview(file_path, encoding)
 
+            # Detect chapter count from first 100 lines
+            chapter_count = self._detect_chapters(file_path, encoding)
+
             # Create book
             book = Book(
                 id=str(file_path),
@@ -137,11 +141,12 @@ class FileManager:
                 created_at=created_at,
                 modified_at=modified_at,
                 content_preview=preview,
+                chapter_count=chapter_count,
             )
 
             # Note: Database save removed to avoid threading issues
             # Books will be saved when needed (e.g., when opened)
-            logger.debug(f"Created book: {book.title}")
+            logger.debug(f"Created book: {book.title} (chapters: {chapter_count})")
             return book
 
         except Exception as e:
@@ -166,6 +171,52 @@ class FileManager:
         except Exception as e:
             logger.debug(f"Failed to read preview from {file_path}: {e}")
             return ""
+
+    def _detect_chapters(self, file_path: Path, encoding: str, max_lines: int = 100) -> Optional[int]:
+        """Detect chapter count from the first N lines of a file.
+
+        Looks for patterns like "章節數：120" or "章节数：120" in the file.
+
+        Args:
+            file_path: Path to file
+            encoding: File encoding
+            max_lines: Maximum number of lines to check
+
+        Returns:
+            Chapter count as integer, or None if not found
+        """
+        try:
+            with open(file_path, "r", encoding=encoding, errors="ignore") as f:
+                # Read first max_lines lines
+                lines = []
+                for i, line in enumerate(f):
+                    if i >= max_lines:
+                        break
+                    lines.append(line.strip())
+
+                # Join lines and search for chapter count pattern
+                content = "\n".join(lines)
+
+                # Pattern: "章節數" or "章芽数" followed by optional spaces and colon,
+                # then optional spaces, then digits
+                patterns = [
+                    r"章節數\s*[:：]\s*(\d+)",  # Traditional Chinese
+                    r"章节数\s*[:：]\s*(\d+)",  # Simplified Chinese
+                ]
+
+                for pattern in patterns:
+                    match = re.search(pattern, content)
+                    if match:
+                        chapter_count = int(match.group(1))
+                        logger.info(f"Detected {chapter_count} chapters in {file_path.name}")
+                        return chapter_count
+
+                logger.debug(f"No chapter count detected in {file_path.name}")
+                return None
+
+        except Exception as e:
+            logger.debug(f"Failed to detect chapters in {file_path}: {e}")
+            return None
 
     def import_folder(self, path: Path, recursive: bool = True) -> BookFolder:
         """Import a folder and return the folder structure.

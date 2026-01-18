@@ -51,10 +51,19 @@ class Database:
                 encoding TEXT,
                 created_at TIMESTAMP,
                 modified_at TIMESTAMP,
-                content_preview TEXT
+                content_preview TEXT,
+                chapter_count INTEGER
             )
         """
         )
+
+        # Add chapter_count column if table exists and doesn't have it
+        try:
+            cursor.execute("SELECT chapter_count FROM books LIMIT 1")
+        except sqlite3.Error:
+            # Column doesn't exist, add it
+            cursor.execute("ALTER TABLE books ADD COLUMN chapter_count INTEGER")
+            logger.info("Added chapter_count column to books table")
 
         # Reading progress table
         cursor.execute(
@@ -114,8 +123,8 @@ class Database:
             cursor.execute(
                 """
                 INSERT OR REPLACE INTO books
-                (id, title, path, size, encoding, created_at, modified_at, content_preview)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                (id, title, path, size, encoding, created_at, modified_at, content_preview, chapter_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
                 (
                     book.id,
@@ -126,6 +135,7 @@ class Database:
                     book.created_at,
                     book.modified_at,
                     book.content_preview,
+                    book.chapter_count,
                 ),
             )
             self.conn.commit()
