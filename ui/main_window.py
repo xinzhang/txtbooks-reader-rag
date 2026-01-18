@@ -116,6 +116,8 @@ class MainWindow(QMainWindow):
         """Set up signal connections."""
         # Connect file explorer book selection to reader
         self.file_explorer.book_selected.connect(self.on_book_selected)
+        # Connect RAG import complete to refresh file explorer
+        self.book_reader.rag_import_complete.connect(self.on_rag_import_complete)
 
     def on_book_selected(self, book: Book):
         """Handle book selection.
@@ -125,6 +127,45 @@ class MainWindow(QMainWindow):
         """
         logger.info(f"Book selected: {book.title}")
         self.book_reader.load_book(book)
+
+    def on_rag_import_complete(self, book_id: str):
+        """Handle RAG import completion.
+
+        Args:
+            book_id: ID of the book that was imported
+        """
+        logger.info(f"RAG import complete for book: {book_id}")
+
+        # Reload the book from database to get updated rag_imported status
+        book_data = self.database.get_book(book_id)
+        if book_data:
+            logger.info(f"Database shows rag_imported={book_data.get('rag_imported')} for {book_id}")
+
+            # Update the book in FileExplorer's all_books list
+            updated = False
+            for book in self.file_explorer.all_books:
+                if book.id == book_id:
+                    old_value = book.rag_imported
+                    book.rag_imported = book_data.get('rag_imported', 0) == 1
+                    book.rag_imported_at = book_data.get('rag_imported_at')
+                    logger.info(f"Updated book {book.title}: rag_imported {old_value} -> {book.rag_imported}")
+                    updated = True
+                    break
+
+            if not updated:
+                logger.warning(f"Book {book_id} not found in all_books list")
+
+            # Refresh the current view to show the RAG tag
+            logger.info(f"Refreshing view (mode: {self.file_explorer.view_mode})")
+            if self.file_explorer.view_mode == "tree":
+                self.file_explorer.populate_tree(self.file_explorer.current_folder)
+            elif self.file_explorer.view_mode == "flat":
+                self.file_explorer.show_flat_view(self.file_explorer.all_books)
+            elif self.file_explorer.view_mode == "edit":
+                # Don't refresh edit mode as user might be selecting items
+                pass
+        else:
+            logger.error(f"Book {book_id} not found in database!")
 
     def show_about(self):
         """Show about dialog."""

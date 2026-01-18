@@ -20,6 +20,8 @@ class Book:
     content_preview: str = ""
     metadata: dict = field(default_factory=dict)
     chapter_count: Optional[int] = None
+    rag_imported: bool = False  # Whether RAG indexing has been done
+    rag_imported_at: Optional[datetime] = None  # When RAG was imported
 
     def __post_init__(self):
         """Generate ID if not provided."""

@@ -52,7 +52,9 @@ class Database:
                 created_at TIMESTAMP,
                 modified_at TIMESTAMP,
                 content_preview TEXT,
-                chapter_count INTEGER
+                chapter_count INTEGER,
+                rag_imported INTEGER DEFAULT 0,
+                rag_imported_at TIMESTAMP
             )
         """
         )
@@ -64,6 +66,15 @@ class Database:
             # Column doesn't exist, add it
             cursor.execute("ALTER TABLE books ADD COLUMN chapter_count INTEGER")
             logger.info("Added chapter_count column to books table")
+
+        # Add rag_imported column if table exists and doesn't have it
+        try:
+            cursor.execute("SELECT rag_imported FROM books LIMIT 1")
+        except sqlite3.Error:
+            # Column doesn't exist, add it
+            cursor.execute("ALTER TABLE books ADD COLUMN rag_imported INTEGER DEFAULT 0")
+            cursor.execute("ALTER TABLE books ADD COLUMN rag_imported_at TIMESTAMP")
+            logger.info("Added rag_imported column to books table")
 
         # Reading progress table
         cursor.execute(
@@ -123,8 +134,8 @@ class Database:
             cursor.execute(
                 """
                 INSERT OR REPLACE INTO books
-                (id, title, path, size, encoding, created_at, modified_at, content_preview, chapter_count)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (id, title, path, size, encoding, created_at, modified_at, content_preview, chapter_count, rag_imported, rag_imported_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
                 (
                     book.id,
@@ -136,6 +147,8 @@ class Database:
                     book.modified_at,
                     book.content_preview,
                     book.chapter_count,
+                    getattr(book, 'rag_imported', 0),
+                    getattr(book, 'rag_imported_at', None),
                 ),
             )
             self.conn.commit()
@@ -441,6 +454,52 @@ class Database:
         except sqlite3.Error as e:
             logger.error(f"Failed to delete books: {e}")
             return False
+
+    def mark_rag_imported(self, book_id: str) -> bool:
+        """Mark a book as RAG imported.
+
+        Args:
+            book_id: Book ID to mark as imported
+
+        Returns:
+            True if successful
+        """
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute(
+                """
+                UPDATE books
+                SET rag_imported = 1, rag_imported_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """,
+                (book_id,)
+            )
+            self.conn.commit()
+            logger.info(f"Marked book {book_id} as RAG imported")
+            return True
+        except sqlite3.Error as e:
+            logger.error(f"Failed to mark book as RAG imported: {e}")
+            return False
+
+    def get_rag_imported_books(self) -> List[dict]:
+        """Get all books that have been RAG imported.
+
+        Returns:
+            List of book data
+        """
+        try:
+            cursor = self.conn.cursor()
+            cursor.execute(
+                """
+                SELECT * FROM books
+                WHERE rag_imported = 1
+                ORDER BY rag_imported_at DESC
+            """
+            )
+            return [dict(row) for row in cursor.fetchall()]
+        except sqlite3.Error as e:
+            logger.error(f"Failed to get RAG imported books: {e}")
+            return []
 
     def close(self):
         """Close database connection."""
