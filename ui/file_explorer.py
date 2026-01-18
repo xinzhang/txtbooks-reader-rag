@@ -92,6 +92,29 @@ class FileExplorer(QWidget):
         # Load last import path on startup
         self.load_last_import_path()
 
+    def _load_books_with_rag_status(self, books: list[Book]) -> list[Book]:
+        """Load RAG status from database for all books.
+
+        Args:
+            books: List of Book objects
+
+        Returns:
+            List of Book objects with updated RAG status
+        """
+        logger.info(f"Loading RAG status for {len(books)} books from database...")
+        for book in books:
+            book_data = self.database.get_book(book.id)
+            if book_data:
+                rag_imported = book_data.get('rag_imported', 0) == 1
+                book.rag_imported = rag_imported
+                book.rag_imported_at = book_data.get('rag_imported_at')
+                logger.info(f"  Book '{book.title}': rag_imported={rag_imported}")
+            else:
+                book.rag_imported = False
+                logger.warning(f"  Book '{book.title}' not found in database")
+        logger.info("RAG status loading complete")
+        return books
+
     def format_book_title(self, book: Book) -> str:
         """Format book title with chapter count and RAG tag.
 
@@ -439,6 +462,22 @@ class FileExplorer(QWidget):
 
         self.current_folder = folder
         self.all_books = self.file_manager.get_all_books(folder)
+
+        # Load RAG status from database FIRST (before saving)
+        # This ensures we preserve existing RAG status
+        self.all_books = self._load_books_with_rag_status(self.all_books)
+
+        # Save only books that don't exist in database yet
+        logger.info(f"Checking {len(self.all_books)} books against database...")
+        saved_count = 0
+        for book in self.all_books:
+            existing = self.database.get_book(book.id)
+            if not existing:
+                # Book doesn't exist in DB, save it
+                self.database.save_book(book)
+                saved_count += 1
+        logger.info(f"Saved {saved_count} new books to database")
+
         self.search_engine.index_books(self.all_books)
 
         # Update UI based on view mode

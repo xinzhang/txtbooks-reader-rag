@@ -90,3 +90,6 @@ TODO.md
 # Logs
 logs/
 *.log
+
+chroma_db/**
+
