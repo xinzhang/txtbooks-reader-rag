@@ -26,6 +26,9 @@ logger = setup_logger(__name__)
 class BookReader(QWidget):
     """Book reader panel component."""
 
+    rag_import_complete = pyqtSignal(str)  # book_id
+    open_chat_requested = pyqtSignal(object)  # Book
+
     def __init__(self, database: Database):
         """Initialize book reader.
 
@@ -96,6 +99,50 @@ class BookReader(QWidget):
         toolbar.addWidget(self.line_spacing_decrease_btn)
         toolbar.addWidget(self.theme_btn)
         toolbar.addStretch()
+
+        # RAG buttons (right side)
+        self.rag_generate_btn = QPushButton("📖 RAG Import")
+        self.rag_generate_btn.setToolTip("Index this book for RAG chat")
+        self.rag_generate_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #4CAF50;
+                color: white;
+                border: none;
+                padding: 5px 10px;
+                border-radius: 3px;
+            }
+            QPushButton:hover {
+                background-color: #45a049;
+            }
+            QPushButton:disabled {
+                background-color: #cccccc;
+            }
+        """)
+        self.rag_generate_btn.setEnabled(False)
+        self.rag_generate_btn.clicked.connect(self.generate_rag_index)
+
+        self.open_chat_btn = QPushButton("💬 Open Chat")
+        self.open_chat_btn.setToolTip("Open chat panel to ask questions")
+        self.open_chat_btn.setStyleSheet("""
+            QPushButton {
+                background-color: #2196F3;
+                color: white;
+                border: none;
+                padding: 5px 10px;
+                border-radius: 3px;
+            }
+            QPushButton:hover {
+                background-color: #0b7dda;
+            }
+            QPushButton:disabled {
+                background-color: #cccccc;
+            }
+        """)
+        self.open_chat_btn.setEnabled(False)
+        self.open_chat_btn.clicked.connect(self.open_chat_panel)
+
+        toolbar.addWidget(self.rag_generate_btn)
+        toolbar.addWidget(self.open_chat_btn)
         layout.addLayout(toolbar)
 
         # Text display area
@@ -124,6 +171,10 @@ class BookReader(QWidget):
         """
         self.current_book = book
         self.header.setText(f"📖 {book.title}")
+
+        # Enable RAG buttons when a book is loaded
+        self.rag_generate_btn.setEnabled(True)
+        self.open_chat_btn.setEnabled(True)
         self.metadata_bar.setText(
             f"{self.format_size(book.size)} | {book.encoding.upper()} | "
             f"{book.modified_at.strftime('%Y-%m-%d')}"
@@ -166,6 +217,26 @@ class BookReader(QWidget):
         if self.load_worker:
             self.load_worker.wait()
             self.load_worker = None
+
+    def clear_book(self):
+        """Clear the currently displayed book."""
+        logger.info("Clearing book display")
+
+        # Clear current book and content
+        self.current_book = None
+        self.current_content = ""
+
+        # Clear UI elements
+        self.header.setText("📖 No book selected")
+        self.text_display.clear()
+        self.metadata_bar.setText("")
+
+        # Disable RAG buttons
+        self.rag_generate_btn.setEnabled(False)
+        self.open_chat_btn.setEnabled(False)
+
+        # Clear status
+        self.status_bar.showMessage("No book loaded")
 
     def on_book_loaded(self, content: str, encoding: str):
         """Handle book load completion.
@@ -350,3 +421,123 @@ class BookReader(QWidget):
                 return f"{size_bytes:.1f} {unit}"
             size_bytes /= 1024.0
         return f"{size_bytes:.1f} TB"
+
+    def generate_rag_index(self):
+        """Import and index current book for RAG."""
+        if not self.current_book or not self.current_content:
+            QMessageBox.warning(self, "No Book", "Please load a book first.")
+            return
+
+        # Check for OpenAI API key
+        import os
+        if not os.getenv("OPENAI_API_KEY"):
+            QMessageBox.warning(
+                self,
+                "API Key Missing",
+                "OPENAI_API_KEY not found in environment.\n\n"
+                "Please set it before using RAG features:\n"
+                "export OPENAI_API_KEY='your-key-here'"
+            )
+            return
+
+        try:
+            from core.rag_chunker import RAGChunker
+            from core.vector_store import VectorStore
+            from models.rag import RAGConfig
+            import time
+
+            # Show progress dialog
+            from PyQt6.QtWidgets import QProgressDialog
+            progress = QProgressDialog(
+                f"Importing {self.current_book.title} for RAG...",
+                "Cancel",
+                0,
+                100,
+                self
+            )
+            progress.setWindowTitle("RAG Import")
+            progress.setWindowModality(Qt.WindowModality.WindowModal)
+            progress.show()
+
+            progress.setValue(10)
+            progress.setLabelText(f"Chunking {self.current_book.title}...")
+
+            # Step 1: Chunk the content
+            config = RAGConfig()
+            chunker = RAGChunker(config)
+            chunks = chunker.chunk_book(self.current_book, self.current_content)
+
+            progress.setValue(40)
+            progress.setLabelText(f"Created {len(chunks)} chunks. Generating embeddings...")
+
+            # Step 2: Initialize vector store
+            vector_store = VectorStore(config)
+
+            progress.setValue(50)
+            progress.setLabelText("Indexing chunks in vector database...")
+
+            # Step 3: Index chunks
+            start_time = time.time()
+            success = vector_store.index_book(
+                self.current_book.id,
+                self.current_book.title,
+                chunks
+            )
+            elapsed = time.time() - start_time
+
+            progress.setValue(100)
+
+            if success:
+                stats = vector_store.get_book_stats(self.current_book.id)
+
+                # Mark book as RAG imported in database
+                self.database.mark_rag_imported(self.current_book.id)
+
+                QMessageBox.information(
+                    self,
+                    "RAG Import Complete",
+                    f"Successfully imported {self.current_book.title}!\n\n"
+                    f"Chunks: {stats['chunk_count']}\n"
+                    f"Characters: {stats['total_chars']:,}\n"
+                    f"Time: {elapsed:.1f} seconds\n\n"
+                    f"You can now chat with this book!"
+                )
+
+                # Emit signal AFTER dialog is closed so UI refresh is visible
+                self.current_book.rag_imported = True
+                self.rag_import_complete.emit(self.current_book.id)
+
+                logger.info(f"RAG import complete: {stats['chunk_count']} chunks in {elapsed:.1f}s")
+            else:
+                QMessageBox.critical(
+                    self,
+                    "Import Failed",
+                    "Failed to import book. Check logs for details."
+                )
+
+            progress.close()
+
+        except ImportError as e:
+            QMessageBox.critical(
+                self,
+                "Missing Dependencies",
+                f"RAG dependencies not installed:\n{str(e)}\n\n"
+                "Run: pip install chromadb litellm jieba"
+            )
+        except Exception as e:
+            logger.error(f"RAG import error: {e}")
+            QMessageBox.critical(
+                self,
+                "Import Error",
+                f"Failed to import book:\n{str(e)}"
+            )
+
+    def open_chat_panel(self):
+        """Open chat panel for Q&A."""
+        if not self.current_book:
+            QMessageBox.warning(self, "No Book", "Please load a book first.")
+            return
+
+        # Emit signal to open chat panel in main window
+        self.open_chat_requested.emit(self.current_book)
+

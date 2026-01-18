@@ -64,6 +64,7 @@ class FileExplorer(QWidget):
     """File explorer sidebar component."""
 
     book_selected = pyqtSignal(object)  # Book
+    library_imported = pyqtSignal()  # Emitted when new library is imported
 
     def __init__(self, file_manager: FileManager, database: Database):
         """Initialize file explorer.
@@ -90,6 +91,61 @@ class FileExplorer(QWidget):
 
         # Load last import path on startup
         self.load_last_import_path()
+
+    def _load_books_with_rag_status(self, books: list[Book]) -> list[Book]:
+        """Load RAG status from database for all books.
+
+        Args:
+            books: List of Book objects
+
+        Returns:
+            List of Book objects with updated RAG status
+        """
+        logger.info(f"Loading RAG status for {len(books)} books from database...")
+        for book in books:
+            book_data = self.database.get_book(book.id)
+            if book_data:
+                rag_imported = book_data.get('rag_imported', 0) == 1
+                book.rag_imported = rag_imported
+                book.rag_imported_at = book_data.get('rag_imported_at')
+                logger.info(f"  Book '{book.title}': rag_imported={rag_imported}")
+            else:
+                book.rag_imported = False
+                logger.warning(f"  Book '{book.title}' not found in database")
+        logger.info("RAG status loading complete")
+        return books
+
+    def format_book_title(self, book: Book) -> str:
+        """Format book title with chapter count and RAG tag.
+
+        Args:
+            book: Book object
+
+        Returns:
+            Formatted title string
+        """
+        # Always try to load RAG status from database
+        book_data = self.database.get_book(book.id)
+        if book_data:
+            book.rag_imported = book_data.get('rag_imported', 0) == 1
+            book.rag_imported_at = book_data.get('rag_imported_at')
+            if book.rag_imported:
+                logger.debug(f"Loaded RAG status for {book.title}: {book.rag_imported}")
+        else:
+            book.rag_imported = False
+            logger.debug(f"No DB record for {book.title}, rag_imported=False")
+
+        # Base title with chapter count
+        title = f"📄 {book.title}"
+        if book.chapter_count:
+            title += f" ({book.chapter_count})"
+
+        # Add RAG tag if imported
+        if book.rag_imported:
+            title += " ✨RAG"
+            logger.debug(f"Book {book.title} has RAG tag: {title}")
+
+        return title
 
     def setup_ui(self):
         """Set up UI components."""
@@ -406,6 +462,22 @@ class FileExplorer(QWidget):
 
         self.current_folder = folder
         self.all_books = self.file_manager.get_all_books(folder)
+
+        # Load RAG status from database FIRST (before saving)
+        # This ensures we preserve existing RAG status
+        self.all_books = self._load_books_with_rag_status(self.all_books)
+
+        # Save only books that don't exist in database yet
+        logger.info(f"Checking {len(self.all_books)} books against database...")
+        saved_count = 0
+        for book in self.all_books:
+            existing = self.database.get_book(book.id)
+            if not existing:
+                # Book doesn't exist in DB, save it
+                self.database.save_book(book)
+                saved_count += 1
+        logger.info(f"Saved {saved_count} new books to database")
+
         self.search_engine.index_books(self.all_books)
 
         # Update UI based on view mode
@@ -419,6 +491,9 @@ class FileExplorer(QWidget):
         self.import_btn.setEnabled(True)
 
         logger.info(f"Scan complete: {len(self.all_books)} books")
+
+        # Emit signal to notify main window that library was imported
+        self.library_imported.emit()
 
     def on_scan_error(self, error_msg: str):
         """Handle scan error.
@@ -454,8 +529,8 @@ class FileExplorer(QWidget):
 
         # Then add books in this folder (after subfolders)
         for book in folder.books:
-            # Display chapter count if available
-            title = f"📄 {book.title}" + (f" ({book.chapter_count})" if book.chapter_count else "")
+            # Use helper to format title with RAG tag
+            title = self.format_book_title(book)
             book_item = QStandardItem(title)
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             parent_item.appendRow(book_item)
@@ -474,8 +549,8 @@ class FileExplorer(QWidget):
 
         # Add all books in a flat list
         for book in sorted(books, key=lambda b: b.title):
-            # Display chapter count if available
-            title = f"📄 {book.title}" + (f" ({book.chapter_count})" if book.chapter_count else "")
+            # Use helper to format title with RAG tag
+            title = self.format_book_title(book)
             book_item = QStandardItem(title)
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             model.appendRow(book_item)
@@ -520,8 +595,8 @@ class FileExplorer(QWidget):
 
         # Add matching books
         for book in books:
-            # Display chapter count if available
-            title = f"📄 {book.title}" + (f" ({book.chapter_count})" if book.chapter_count else "")
+            # Use helper to format title with RAG tag
+            title = self.format_book_title(book)
             book_item = QStandardItem(title)
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             search_item.appendRow(book_item)
@@ -540,8 +615,12 @@ class FileExplorer(QWidget):
         # Add matching books with checkboxes
         for book in books:
             checkbox_state = Qt.CheckState.Checked if book.id in self.edit_mode_selected_books else Qt.CheckState.Unchecked
-            # Display chapter count if available
-            title = book.title + (f" ({book.chapter_count})" if book.chapter_count else "")
+            # Use helper to format title without emoji (edit mode)
+            title = book.title
+            if book.chapter_count:
+                title += f" ({book.chapter_count})"
+            if book.rag_imported:
+                title += " ✨RAG"
             book_item = QStandardItem(title)
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             book_item.setCheckable(True)
@@ -597,8 +676,12 @@ class FileExplorer(QWidget):
         # Then add books in this folder (after subfolders)
         for book in folder.books:
             checkbox_state = Qt.CheckState.Checked if book.id in self.edit_mode_selected_books else Qt.CheckState.Unchecked
-            # Display chapter count if available (no emoji in edit mode)
-            title = book.title + (f" ({book.chapter_count})" if book.chapter_count else "")
+            # Display chapter count and RAG tag (no emoji in edit mode)
+            title = book.title
+            if book.chapter_count:
+                title += f" ({book.chapter_count})"
+            if book.rag_imported:
+                title += " ✨RAG"
             book_item = QStandardItem(title)
             book_item.setData(book, Qt.ItemDataRole.UserRole)
             book_item.setCheckable(True)

@@ -12,8 +12,9 @@ from utils.logger import setup_logger
 
 def main():
     """Main entry point for the application."""
-    # Setup logging
-    logger = setup_logger("txtbook_reader")
+    # Setup logging with file output
+    log_file = Path("logs/app.log")
+    logger = setup_logger("txtbook_reader", log_file=log_file)
 
     # Enable high DPI scaling
     QApplication.setHighDpiScaleFactorRoundingPolicy(

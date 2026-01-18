@@ -131,7 +131,7 @@ class FileManager:
             # Detect chapter count from first 100 lines
             chapter_count = self._detect_chapters(file_path, encoding)
 
-            # Create book
+            # Create book (don't load RAG status here due to threading)
             book = Book(
                 id=str(file_path),
                 title=file_path.stem,  # Filename without extension
@@ -144,8 +144,8 @@ class FileManager:
                 chapter_count=chapter_count,
             )
 
-            # Note: Database save removed to avoid threading issues
-            # Books will be saved when needed (e.g., when opened)
+            # Note: RAG status loaded during display, not during file scanning
+            # to avoid threading issues with SQLite
             logger.debug(f"Created book: {book.title} (chapters: {chapter_count})")
             return book
 
